@@ -234,6 +234,9 @@ Future<bool> sendFile(String host, PeerInfo self, String path, String name,
       return chunk;
     }));
     hash.close();
+    if (sent != size) {
+      throw FileSystemException('File changed during transfer', path);
+    }
     await _send(socket, {'sha256': digest.value.toString()});
     if ((await reader.message())['type'] != 'done') {
       throw const SocketException('Transfer was not confirmed');
