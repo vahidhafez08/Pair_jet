@@ -32,7 +32,7 @@ class Transfers extends ChangeNotifier {
         nextProgress == 1;
     if (!changed) return;
     item.status = status;
-    item.progress = nextProgress.clamp(0.0, 1.0);
+    item.progress = nextProgress.clamp(0.0, 1.0).toDouble();
     notifyListeners();
   }
 
