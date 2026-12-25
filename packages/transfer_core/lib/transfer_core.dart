@@ -7,7 +7,7 @@ import 'package:crypto/crypto.dart';
 const protocolVersion = 1;
 const defaultPort = 45820;
 const _maxLine = 4096;
-const _timeout = Duration(seconds: 70);
+const _timeout = Duration(minutes: 5);
 
 class PeerInfo {
   const PeerInfo(this.name, this.platform, [this.address = '']);
@@ -111,9 +111,9 @@ class HelloServer {
   Future<void> start({
     required PeerInfo self,
     required void Function(PeerInfo) onPeer,
-    Future<String?> Function(Offer)? onOffer,
+    Future<bool> Function(Offer)? onOffer,
     void Function(Offer, int)? onProgress,
-    void Function(Offer, String?)? onResult,
+    Future<void> Function(Offer, String?)? onResult,
     int port = defaultPort,
   }) async {
     if (_server != null) return;
@@ -133,16 +133,20 @@ class HelloServer {
           _receiving = true;
           final offer = Offer(peer, safeName(file), size);
           try {
-            final folder = await onOffer(offer);
-            if (folder == null) {
+            final accepted = await onOffer(offer);
+            if (!accepted) {
               await _send(socket, {'type': 'reject'});
             } else {
-              String? saved;
+              String? tempPath;
               try {
-                saved = await _receive(
-                    socket, reader, offer, folder, onProgress);
-              } finally {
-                onResult?.call(offer, saved);
+                tempPath = await _receive(socket, reader, offer, onProgress);
+                await onResult?.call(offer, tempPath);
+                await _send(socket, {'type': 'done'});
+              } catch (_) {
+                if (tempPath == null) {
+                  await onResult?.call(offer, null);
+                }
+                rethrow;
               }
             }
           } finally {
@@ -161,14 +165,11 @@ class HelloServer {
   }
 
   Future<String> _receive(Socket socket, _Reader reader, Offer offer,
-      String folder, void Function(Offer, int)? onProgress) async {
-    await Directory(folder).create(recursive: true);
-    final stamp = DateTime.now().millisecondsSinceEpoch;
-    var path = '$folder${Platform.pathSeparator}${offer.file}';
-    if (await File(path).exists()) {
-      path = '$folder${Platform.pathSeparator}${stamp}_${offer.file}';
-    }
-    final part = File('$path.$stamp.part');
+      void Function(Offer, int)? onProgress) async {
+    final tempDir = await Directory.systemTemp.createTemp('pairjet_receive_');
+    final path =
+        '${tempDir.path}${Platform.pathSeparator}${offer.file}';
+    final part = File('$path.part');
     final out = await part.open(mode: FileMode.write);
     final digest = _Digest();
     final hash = sha256.startChunkedConversion(digest);
@@ -193,13 +194,13 @@ class HelloServer {
       await out.flush();
       await out.close();
       await part.rename(path);
-      await _send(socket, {'type': 'done'});
       return path;
     } catch (_) {
       try {
         await out.close();
       } catch (_) {}
       if (await part.exists()) await part.delete();
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
       rethrow;
     }
   }
