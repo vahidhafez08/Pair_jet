@@ -1,15 +1,28 @@
 name: pair_jet
 publish_to: none
 version: 0.2.0+2
+
 environment:
   sdk: ^3.5.0
+
 dependencies:
   flutter:
     sdk: flutter
   transfer_core:
     path: ../packages/transfer_core
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_launcher_icons: ^0.14.4
+
 flutter:
   uses-material-design: true
+  assets:
+    - assets/file_00000000340492109e70dea31917355a.png
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: assets/file_00000000340492109e70dea31917355a.png
+  min_sdk_android: 21
