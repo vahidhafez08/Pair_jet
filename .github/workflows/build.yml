@@ -34,6 +34,12 @@ jobs:
         run: |
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' src/main/AndroidManifest.xml
           sed -i 's|targetSdk = .*|targetSdk = 36|' build.gradle.kts
+          sed -i 's|android:label="pair_jet"|android:label="PairJet"|' src/main/AndroidManifest.xml
+      - name: Patch Windows app name
+        if: matrix.platform == 'windows'
+        working-directory: app/windows/runner
+        shell: bash
+        run: sed -i 's|L"pair_jet"|L"PairJet"|' main.cpp
       - name: Build
         working-directory: app
         run: flutter build ${{ matrix.target }}
