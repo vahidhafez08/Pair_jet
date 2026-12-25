@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:transfer_core/transfer_core.dart';
 
 import 'theme.dart';
+import 'transfer.dart';
 
 void main() => runApp(MaterialApp(
       title: 'PairJet',
@@ -31,6 +32,7 @@ class Shell extends StatefulWidget {
 
 class _ShellState extends State<Shell> {
   final _server = HelloServer();
+  final _transfers = Transfers();
   final _ip = TextEditingController();
   final _self = PeerInfo(
     Platform.isAndroid ? 'Android phone' : Platform.localHostname,
@@ -53,6 +55,10 @@ class _ShellState extends State<Shell> {
       await _server.start(
         self: _self,
         onPeer: (p) => _notify('${p.name} connected (${p.address})'),
+        onOffer: (offer) async =>
+            mounted ? await _transfers.ask(context, offer) : null,
+        onProgress: _transfers.received,
+        onResult: _transfers.finished,
       );
       final list = await localAddresses();
       if (mounted) setState(() => _addresses = list.join('  |  '));
@@ -84,6 +90,7 @@ class _ShellState extends State<Shell> {
   void dispose() {
     _server.stop();
     _ip.dispose();
+    _transfers.dispose();
     super.dispose();
   }
 
@@ -130,10 +137,14 @@ class _ShellState extends State<Shell> {
           Row(
             children: [
               _action('Send files', Icons.send_rounded, indigo,
-                  () => _notify('File sending is coming soon.')),
+                  () {
+                    final host = _ip.text.trim();
+                    setState(() => _tab = host.isEmpty ? 2 : 1);
+                    if (host.isNotEmpty) _transfers.send(host, _self);
+                  }),
               const SizedBox(width: 12),
               _action('Receive files', Icons.download_rounded, cyan,
-                  () => _notify('File receiving is coming soon.')),
+                  () => _notify('Ready to receive. Keep the app open.')),
             ],
           ),
           const SizedBox(height: 24),
@@ -220,8 +231,7 @@ class _ShellState extends State<Shell> {
     final wide = MediaQuery.sizeOf(context).width >= 720;
     final page = switch (_tab) {
       0 => _home(),
-      1 => _empty(Icons.swap_horiz_rounded, 'No active transfers',
-          'File transfer is coming soon.'),
+      1 => TransfersView(_transfers),
       2 => _devices(),
       3 => _empty(Icons.schedule_rounded, 'No history yet',
           'Your transfers will appear here.'),
