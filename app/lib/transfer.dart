@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -43,15 +45,8 @@ class Transfers extends ChangeNotifier {
         offer.size == 0 ? 1 : done / offer.size);
   }
 
-  void finished(Offer offer, String? path) {
-    final item = incoming.remove(offer);
-    if (item == null) return;
-    update(item, path == null ? 'Failed' : 'Saved to $path',
-        path == null ? null : 1);
-  }
-
-  Future<String?> ask(BuildContext context, Offer offer) async {
-    if (!context.mounted) return null;
+  Future<bool> ask(BuildContext context, Offer offer) async {
+    if (!context.mounted || _disposed) return false;
     final navigator = Navigator.of(context);
     final route = DialogRoute<bool>(
       context: context,
@@ -80,13 +75,42 @@ class Transfers extends ChangeNotifier {
     });
     final accepted = await navigator.push<bool>(route) ?? false;
     timer.cancel();
-    if (!accepted || !context.mounted) return null;
-
-    // Let the user choose a writable destination on Android and Windows.
-    final folder = await FilePicker.getDirectoryPath();
-    if (folder == null || folder.isEmpty || _disposed) return null;
+    if (!accepted || !context.mounted || _disposed) return false;
     incoming[offer] = add(offer.file);
-    return folder;
+    return true;
+  }
+
+  Future<void> finishIncoming(Offer offer, String? tempPath) async {
+    final item = incoming.remove(offer);
+    if (item == null) return;
+    if (tempPath == null) {
+      update(item, 'Failed');
+      return;
+    }
+
+    update(item, 'Saving...', 1);
+    try {
+      if (!FilePicker.supportsSaveFileFromStream) {
+        update(item, 'Received in temporary storage: $tempPath', 1);
+        return;
+      }
+      final file = File(tempPath);
+      final uri = await FilePicker.saveFileFromStream(
+        fileName: offer.file,
+        dialogTitle: 'Save received file',
+        data: file.openRead().map(Uint8List.fromList),
+      );
+      if (uri == null) {
+        update(item, 'Received in temporary storage: $tempPath', 1);
+        return;
+      }
+      if (await file.exists()) await file.delete();
+      final tempDir = file.parent;
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      update(item, 'Saved to $uri', 1);
+    } catch (_) {
+      update(item, 'Received in temporary storage: $tempPath', 1);
+    }
   }
 
   Future<void> send(String host, PeerInfo self) async {
