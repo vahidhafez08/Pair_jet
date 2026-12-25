@@ -2,84 +2,256 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
+
 const protocolVersion = 1;
 const defaultPort = 45820;
-const _maxBytes = 4096;
-const _timeout = Duration(seconds: 8);
+const _maxLine = 4096;
+const _timeout = Duration(seconds: 70);
 
 class PeerInfo {
   const PeerInfo(this.name, this.platform, [this.address = '']);
-  final String name;
-  final String platform;
-  final String address;
+  final String name, platform, address;
 }
 
-List<int> _encode(PeerInfo p) => utf8.encode('${jsonEncode({
-      'type': 'hello',
+class Offer {
+  Offer(this.peer, this.file, this.size);
+  final PeerInfo peer;
+  final String file;
+  final int size;
+}
+
+class _Digest implements Sink<Digest> {
+  late Digest value;
+  @override
+  void add(Digest data) => value = data;
+  @override
+  void close() {}
+}
+
+class _Reader {
+  _Reader(Socket socket) : _it = StreamIterator(socket.timeout(_timeout));
+  final StreamIterator<List<int>> _it;
+  List<int> _buffer = [];
+
+  Future<void> _fill() async {
+    if (!await _it.moveNext()) {
+      throw const SocketException('Connection lost');
+    }
+    _buffer = _it.current;
+  }
+
+  Future<Map<String, dynamic>> message() async {
+    final line = <int>[];
+    while (true) {
+      if (_buffer.isEmpty) await _fill();
+      final end = _buffer.indexOf(10);
+      line.addAll(end < 0 ? _buffer : _buffer.sublist(0, end));
+      _buffer = end < 0 ? [] : _buffer.sublist(end + 1);
+      if (line.length > _maxLine) throw const FormatException('Too large');
+      if (end >= 0) {
+        final data = jsonDecode(utf8.decode(line));
+        if (data is Map<String, dynamic>) return data;
+        throw const FormatException('Invalid message');
+      }
+    }
+  }
+
+  Future<List<int>> bytes(int max) async {
+    if (max <= 0) return const [];
+    if (_buffer.isEmpty) await _fill();
+    final n = _buffer.length < max ? _buffer.length : max;
+    final out = _buffer.sublist(0, n);
+    _buffer = _buffer.sublist(n);
+    return out;
+  }
+}
+
+Future<void> _send(Socket socket, Map<String, Object> data) {
+  socket.add(utf8.encode('${jsonEncode(data)}\n'));
+  return socket.flush();
+}
+
+Map<String, Object> _hello(PeerInfo p, [String type = 'hello']) => {
+      'type': type,
       'version': protocolVersion,
       'name': p.name,
       'platform': p.platform,
-    })}\n');
+    };
 
-Future<PeerInfo> _readHello(Socket socket, String address) async {
-  final bytes = <int>[];
-  await for (final chunk in socket.timeout(_timeout)) {
-    bytes.addAll(chunk);
-    if (bytes.length > _maxBytes) {
-      throw const FormatException('Message too large');
-    }
-    final end = bytes.indexOf(10);
-    if (end < 0) continue;
-    final data = jsonDecode(utf8.decode(bytes.sublist(0, end)));
-    if (data
-        case {
-          'type': 'hello',
-          'version': protocolVersion,
-          'name': String name,
-          'platform': String platform,
-        }) {
-      return PeerInfo(name, platform, address);
-    }
-    throw const FormatException('Invalid hello');
+PeerInfo _peer(Map<String, dynamic> data, String address) {
+  if (data
+      case {
+        'version': protocolVersion,
+        'name': String name,
+        'platform': String platform
+      }) {
+    return PeerInfo(name, platform, address);
   }
-  throw const FormatException('Connection closed');
+  throw const FormatException('Incompatible peer');
+}
+
+String safeName(String raw) {
+  var name = raw
+      .split(RegExp(r'[/\\]'))
+      .last
+      .replaceAll(RegExp(r'[<>:"|?*\x00-\x1F]'), '_')
+      .replaceAll(RegExp(r'[. ]+$'), '');
+  if (name.length > 80) name = name.substring(name.length - 80);
+  final reserved =
+      RegExp(r'^(con|prn|aux|nul|com\d|lpt\d)(\.|$)', caseSensitive: false);
+  return name.isEmpty || reserved.hasMatch(name) ? 'file_$name' : name;
 }
 
 class HelloServer {
   ServerSocket? _server;
+  bool _receiving = false;
   int get port => _server?.port ?? 0;
 
   Future<void> start({
     required PeerInfo self,
     required void Function(PeerInfo) onPeer,
+    Future<String?> Function(Offer)? onOffer,
+    void Function(Offer, int)? onProgress,
+    void Function(Offer, String?)? onResult,
     int port = defaultPort,
   }) async {
+    if (_server != null) return;
     _server = await ServerSocket.bind(InternetAddress.anyIPv4, port);
     _server!.listen((socket) async {
       try {
-        final peer = await _readHello(socket, socket.remoteAddress.address);
-        socket.add(_encode(self));
-        await socket.flush();
+        final address = socket.remoteAddress.address;
+        final reader = _Reader(socket);
+        final data = await reader.message();
+        final peer = _peer(data, address);
+        if (data['type'] == 'hello') {
+          await _send(socket, _hello(self));
+          onPeer(peer);
+        } else if (data
+            case {'type': 'offer', 'file': String file, 'size': int size}
+            when size >= 0 && onOffer != null && !_receiving) {
+          _receiving = true;
+          final offer = Offer(peer, safeName(file), size);
+          try {
+            final folder = await onOffer(offer);
+            if (folder == null) {
+              await _send(socket, {'type': 'reject'});
+            } else {
+              String? saved;
+              try {
+                saved = await _receive(
+                    socket, reader, offer, folder, onProgress);
+              } finally {
+                onResult?.call(offer, saved);
+              }
+            }
+          } finally {
+            _receiving = false;
+          }
+        } else {
+          await _send(socket, {'type': 'reject'});
+        }
         await socket.close();
-        onPeer(peer);
       } catch (_) {
-        // Bad or broken clients are dropped.
+        // Broken or invalid connections are dropped.
       } finally {
         socket.destroy();
       }
     });
   }
 
-  Future<void> stop() async => _server?.close();
+  Future<String> _receive(Socket socket, _Reader reader, Offer offer,
+      String folder, void Function(Offer, int)? onProgress) async {
+    await Directory(folder).create(recursive: true);
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    var path = '$folder${Platform.pathSeparator}${offer.file}';
+    if (await File(path).exists()) {
+      path = '$folder${Platform.pathSeparator}${stamp}_${offer.file}';
+    }
+    final part = File('$path.$stamp.part');
+    final out = await part.open(mode: FileMode.write);
+    final digest = _Digest();
+    final hash = sha256.startChunkedConversion(digest);
+    try {
+      await _send(socket, {'type': 'accept'});
+      var done = 0;
+      while (done < offer.size) {
+        final chunk = await reader.bytes(offer.size - done);
+        if (chunk.isEmpty) {
+          throw const SocketException('Connection lost during transfer');
+        }
+        await out.writeFrom(chunk);
+        hash.add(chunk);
+        done += chunk.length;
+        onProgress?.call(offer, done);
+      }
+      hash.close();
+      final receivedHash = (await reader.message())['sha256'];
+      if (receivedHash != digest.value.toString()) {
+        throw const FormatException('Checksum mismatch');
+      }
+      await out.flush();
+      await out.close();
+      await part.rename(path);
+      await _send(socket, {'type': 'done'});
+      return path;
+    } catch (_) {
+      try {
+        await out.close();
+      } catch (_) {}
+      if (await part.exists()) await part.delete();
+      rethrow;
+    }
+  }
+
+  Future<void> stop() async {
+    final server = _server;
+    _server = null;
+    await server?.close();
+  }
+}
+
+/// Returns false if the receiver declined or is busy.
+Future<bool> sendFile(String host, PeerInfo self, String path, String name,
+    {void Function(int sent, int size)? onProgress,
+    int port = defaultPort}) async {
+  final file = File(path);
+  final size = await file.length();
+  final socket = await Socket.connect(host, port,
+      timeout: const Duration(seconds: 8));
+  try {
+    final reader = _Reader(socket);
+    await _send(
+        socket, {..._hello(self, 'offer'), 'file': name, 'size': size});
+    if ((await reader.message())['type'] != 'accept') return false;
+    final digest = _Digest();
+    final hash = sha256.startChunkedConversion(digest);
+    var sent = 0;
+    await socket.addStream(file.openRead().map((chunk) {
+      hash.add(chunk);
+      sent += chunk.length;
+      onProgress?.call(sent, size);
+      return chunk;
+    }));
+    hash.close();
+    await _send(socket, {'sha256': digest.value.toString()});
+    if ((await reader.message())['type'] != 'done') {
+      throw const SocketException('Transfer was not confirmed');
+    }
+    return true;
+  } finally {
+    socket.destroy();
+  }
 }
 
 Future<PeerInfo> sayHello(String host, PeerInfo self,
     {int port = defaultPort}) async {
-  final socket = await Socket.connect(host, port, timeout: _timeout);
+  final socket = await Socket.connect(host, port,
+      timeout: const Duration(seconds: 8));
   try {
-    socket.add(_encode(self));
-    await socket.flush();
-    return await _readHello(socket, host);
+    final reader = _Reader(socket);
+    await _send(socket, _hello(self));
+    return _peer(await reader.message(), host);
   } finally {
     socket.destroy();
   }
