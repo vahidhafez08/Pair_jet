@@ -56,9 +56,9 @@ class _ShellState extends State<Shell> {
         self: _self,
         onPeer: (p) => _notify('${p.name} connected (${p.address})'),
         onOffer: (offer) async =>
-            mounted ? await _transfers.ask(context, offer) : null,
+            mounted ? await _transfers.ask(context, offer) : false,
         onProgress: _transfers.received,
-        onResult: _transfers.finished,
+        onResult: _transfers.finishIncoming,
       );
       final list = await localAddresses();
       if (mounted) setState(() => _addresses = list.join('  |  '));
