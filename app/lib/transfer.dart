@@ -46,7 +46,8 @@ class Transfers extends ChangeNotifier {
   void finished(Offer offer, String? path) {
     final item = incoming.remove(offer);
     if (item == null) return;
-    update(item, path == null ? 'Failed' : 'Saved to $path');
+    update(item, path == null ? 'Failed' : 'Saved to $path',
+        path == null ? null : 1);
   }
 
   Future<String?> ask(BuildContext context, Offer offer) async {
@@ -111,7 +112,7 @@ class Transfers extends ChangeNotifier {
           onProgress: (sent, size) =>
               update(item, 'Sending', size == 0 ? 1 : sent / size),
         );
-        update(item, ok ? 'Sent' : 'Declined or receiver busy');
+        update(item, ok ? 'Sent' : 'Declined or receiver busy', ok ? 1 : null);
       } catch (_) {
         update(item, 'Failed');
       }
