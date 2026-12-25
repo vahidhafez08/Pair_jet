@@ -3,30 +3,44 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:transfer_core/transfer_core.dart';
 
+import 'theme.dart';
+
 void main() => runApp(MaterialApp(
       title: 'PairJet',
-      theme: ThemeData(colorSchemeSeed: Colors.indigo),
-      darkTheme: ThemeData(
-          colorSchemeSeed: Colors.indigo, brightness: Brightness.dark),
-      home: const HomePage(),
+      debugShowCheckedModeBanner: false,
+      theme: pairJetTheme(Brightness.light),
+      darkTheme: pairJetTheme(Brightness.dark),
+      themeMode: ThemeMode.system,
+      home: const Shell(),
     ));
 
-class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+const _tabs = [
+  ('Home', Icons.home_rounded),
+  ('Transfers', Icons.swap_horiz_rounded),
+  ('Devices', Icons.computer_rounded),
+  ('History', Icons.schedule_rounded),
+  ('Settings', Icons.settings_rounded),
+];
+
+class Shell extends StatefulWidget {
+  const Shell({super.key});
+
   @override
-  State<HomePage> createState() => _HomePageState();
+  State<Shell> createState() => _ShellState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _ShellState extends State<Shell> {
   final _server = HelloServer();
   final _ip = TextEditingController();
   final _self = PeerInfo(
     Platform.isAndroid ? 'Android phone' : Platform.localHostname,
     Platform.operatingSystem,
   );
-  String _status = 'Starting...';
-  String _addresses = '';
+
+  int _tab = 0;
   bool _busy = false;
+  String _status = '';
+  String _addresses = '';
 
   @override
   void initState() {
@@ -34,32 +48,33 @@ class _HomePageState extends State<HomePage> {
     _start();
   }
 
-  void _show(String text) {
-    if (mounted) setState(() => _status = text);
-  }
-
   Future<void> _start() async {
     try {
       await _server.start(
         self: _self,
-        onPeer: (p) => _show('Hello from ${p.name} (${p.address})'),
+        onPeer: (p) => _notify('${p.name} connected (${p.address})'),
       );
       final list = await localAddresses();
-      if (!mounted) return;
-      setState(() => _addresses = list.join('\n'));
-      _show('Ready');
+      if (mounted) setState(() => _addresses = list.join('  |  '));
     } catch (e) {
-      _show('Cannot start: $e');
+      _notify('Cannot receive connections: $e');
     }
+  }
+
+  void _notify(String text) {
+    if (!mounted) return;
+    setState(() => _status = text);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(text)));
   }
 
   Future<void> _connect() async {
     setState(() => _busy = true);
     try {
       final peer = await sayHello(_ip.text.trim(), _self);
-      _show('Connected to ${peer.name} (${peer.platform})');
-    } catch (e) {
-      _show('Connection failed: $e');
+      _notify('Connected to ${peer.name}');
+    } catch (_) {
+      _notify('Could not connect. Check the IP and the Wi-Fi network.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -72,30 +87,179 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('PairJet')),
-        body: ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            const Text('This device IP:'),
-            SelectableText(_addresses,
-                style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 24),
-            TextField(
-              controller: _ip,
-              decoration: const InputDecoration(
-                  labelText: 'Other device IP',
-                  border: OutlineInputBorder()),
+  Widget _home() => ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: indigo.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Icon(
+                  Icons.compare_arrows_rounded,
+                  color: indigo,
+                  size: 32,
+                ),
+              ),
+              const SizedBox(width: 12),
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'PairJet',
+                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800),
+                  ),
+                  Text('Connect. Share. Fly.', style: TextStyle(color: indigo)),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.devices_rounded, color: indigo),
+              title: Text(_self.name),
+              subtitle: Text(_addresses.isEmpty ? 'Finding network...' : _addresses),
             ),
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: _busy ? null : _connect,
-              child: const Text('Connect'),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              _action('Send files', Icons.send_rounded, indigo,
+                  () => _notify('File sending is coming soon.')),
+              const SizedBox(width: 12),
+              _action('Receive files', Icons.download_rounded, cyan,
+                  () => _notify('File receiving is coming soon.')),
+            ],
+          ),
+          const SizedBox(height: 24),
+          FilledButton.tonalIcon(
+            onPressed: () => setState(() => _tab = 2),
+            icon: const Icon(Icons.add_link_rounded),
+            label: const Text('Connect to a device'),
+          ),
+        ],
+      );
+
+  Widget _action(String label, IconData icon, Color color, VoidCallback tap) =>
+      Expanded(
+        child: Material(
+          color: color,
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: tap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 28),
+              child: Column(
+                children: [
+                  Icon(icon, size: 34, color: color == cyan ? navy : Colors.white),
+                  const SizedBox(height: 8),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: color == cyan ? navy : Colors.white,
+                    ),
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 24),
-            Text(_status),
-          ],
+          ),
         ),
       );
+
+  Widget _devices() => ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          Text('Your IP: $_addresses'),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _ip,
+            keyboardType: TextInputType.url,
+            decoration: const InputDecoration(
+              labelText: 'Other device IP',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            onPressed: _busy ? null : _connect,
+            child: Text(_busy ? 'Connecting...' : 'Connect'),
+          ),
+          const SizedBox(height: 16),
+          Text(_status),
+        ],
+      );
+
+  Widget _empty(IconData icon, String title, String text) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 56, color: indigo),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(text, textAlign: TextAlign.center),
+            ],
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 720;
+    final page = switch (_tab) {
+      0 => _home(),
+      1 => _empty(Icons.swap_horiz_rounded, 'No active transfers',
+          'File transfer is coming soon.'),
+      2 => _devices(),
+      3 => _empty(Icons.schedule_rounded, 'No history yet',
+          'Your transfers will appear here.'),
+      _ => _empty(Icons.settings_rounded, 'Settings',
+          'Theme follows your system setting.'),
+    };
+
+    return Scaffold(
+      body: SafeArea(
+        child: Row(
+          children: [
+            if (wide)
+              NavigationRail(
+                extended: true,
+                selectedIndex: _tab,
+                onDestinationSelected: (i) => setState(() => _tab = i),
+                destinations: [
+                  for (final (label, icon) in _tabs)
+                    NavigationRailDestination(
+                      icon: Icon(icon),
+                      label: Text(label),
+                    ),
+                ],
+              ),
+            Expanded(child: page),
+          ],
+        ),
+      ),
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              selectedIndex: _tab,
+              onDestinationSelected: (i) => setState(() => _tab = i),
+              destinations: [
+                for (final (label, icon) in _tabs)
+                  NavigationDestination(icon: Icon(icon), label: label),
+              ],
+            ),
+    );
+  }
 }
