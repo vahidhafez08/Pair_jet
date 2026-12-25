@@ -10,7 +10,7 @@ dependencies:
     sdk: flutter
   transfer_core:
     path: ../packages/transfer_core
-  file_picker: ^13.3.2
+  file_picker: ^13.6.2
 
 dev_dependencies:
   flutter_test:
