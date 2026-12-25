@@ -30,7 +30,6 @@ void main() {
   test('transfers a file and verifies the received contents', () async {
     final root = await Directory.systemTemp.createTemp('pairjet_test_');
     final source = File('${root.path}/source.bin');
-    final destination = await Directory('${root.path}/received').create();
     final bytes = List<int>.generate(128 * 1024, (i) => i % 251);
     await source.writeAsBytes(bytes);
 
@@ -42,9 +41,9 @@ void main() {
       onOffer: (offer) async {
         expect(offer.file, 'payload.bin');
         expect(offer.size, bytes.length);
-        return destination.path;
+        return true;
       },
-      onResult: (offer, path) {
+      onResult: (offer, path) async {
         if (!result.isCompleted) result.complete(path);
       },
       port: 0,
@@ -79,7 +78,7 @@ void main() {
     await server.start(
       self: const PeerInfo('Receiver', 'windows'),
       onPeer: (_) {},
-      onOffer: (_) async => null,
+      onOffer: (_) async => false,
       port: 0,
     );
 
