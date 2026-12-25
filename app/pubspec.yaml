@@ -1,6 +1,6 @@
 name: pair_jet
 publish_to: none
-version: 0.1.0+1
+version: 0.2.0+2
 environment:
   sdk: ^3.5.0
 dependencies:
@@ -8,5 +8,8 @@ dependencies:
     sdk: flutter
   transfer_core:
     path: ../packages/transfer_core
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
 flutter:
   uses-material-design: true
