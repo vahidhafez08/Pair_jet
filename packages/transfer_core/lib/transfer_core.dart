@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
@@ -203,16 +204,21 @@ class HelloServer {
     try {
       await _send(socket, {'type': 'accept'});
       var done = 0;
+      final pending = BytesBuilder(copy: false);
       while (done < offer.size) {
         final chunk = await reader.bytes(offer.size - done);
         if (chunk.isEmpty) {
           throw const SocketException('Connection lost during transfer');
         }
-        await out.writeFrom(chunk);
+        pending.add(chunk);
         hash.add(chunk);
         done += chunk.length;
+        if (pending.length >= 1 << 20) {
+          await out.writeFrom(pending.takeBytes());
+        }
         onProgress?.call(offer, done);
       }
+      await out.writeFrom(pending.takeBytes());
       hash.close();
       final receivedHash = (await reader.message())['sha256'];
       if (receivedHash != digest.value.toString()) {
