@@ -1,6 +1,6 @@
 name: pair_jet
 publish_to: none
-version: 0.4.0+4
+version: 0.5.0+5
 
 environment:
   sdk: ^3.5.0
@@ -12,6 +12,8 @@ dependencies:
     path: ../packages/transfer_core
   file_picker: ^13.6.2
   bonsoir: ^7.1.6
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.5.0
 
 dev_dependencies:
   flutter_test:
