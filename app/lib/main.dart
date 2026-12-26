@@ -296,7 +296,7 @@ class _ShellState extends State<Shell> {
               onDestinationSelected: (i) => setState(() => _tab = i),
               destinations: [
                 for (final (label, icon) in _tabs)
-                  NavigationDestination(icon: Icon(icon), label: Text(label)),
+                  NavigationDestination(icon: Icon(icon), label: label),
               ],
             ),
     );
