@@ -11,9 +11,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            target: apk --debug
+            target: apk --release
             platform: android
-            output: app/build/app/outputs/flutter-apk/app-debug.apk
+            output: app/build/app/outputs/flutter-apk/app-release.apk
           - os: windows-latest
             target: windows --release
             platform: windows
