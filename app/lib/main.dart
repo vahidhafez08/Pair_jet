@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:transfer_core/transfer_core.dart';
 
+import 'discovery.dart';
 import 'theme.dart';
 import 'transfer.dart';
 
@@ -33,6 +34,7 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   final _server = HelloServer();
   final _transfers = Transfers();
+  final _discovery = Discovery();
   final _ip = TextEditingController();
   final _self = PeerInfo(
     Platform.isAndroid ? 'Android phone' : Platform.localHostname,
@@ -60,11 +62,17 @@ class _ShellState extends State<Shell> {
         onProgress: _transfers.received,
         onResult: _transfers.finishIncoming,
       );
+      await _discovery.start(_self.name, defaultPort);
       final list = await localAddresses();
       if (mounted) setState(() => _addresses = list.join('  |  '));
     } catch (e) {
       _notify('Cannot receive connections: $e');
     }
+  }
+
+  void _selectDevice(String ip) {
+    _ip.text = ip;
+    setState(() => _tab = 0);
   }
 
   void _notify(String text) {
@@ -88,6 +96,8 @@ class _ShellState extends State<Shell> {
 
   @override
   void dispose() {
+    _discovery.stop();
+    _discovery.dispose();
     _server.stop();
     _ip.dispose();
     _transfers.dispose();
@@ -133,6 +143,8 @@ class _ShellState extends State<Shell> {
               subtitle: Text(_addresses.isEmpty ? 'Finding network...' : _addresses),
             ),
           ),
+          const SizedBox(height: 20),
+          NearbyDevices(_discovery, onSelect: _selectDevice),
           const SizedBox(height: 12),
           Row(
             children: [
@@ -187,6 +199,8 @@ class _ShellState extends State<Shell> {
   Widget _devices() => ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          NearbyDevices(_discovery, onSelect: _selectDevice),
+          const SizedBox(height: 20),
           Text('Your IP: $_addresses'),
           const SizedBox(height: 16),
           TextField(
