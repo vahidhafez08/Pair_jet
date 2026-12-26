@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:transfer_core/transfer_core.dart';
 
 import 'discovery.dart';
+import 'qr.dart';
 import 'theme.dart';
 import 'transfer.dart';
 
@@ -56,7 +57,10 @@ class _ShellState extends State<Shell> {
     try {
       await _server.start(
         self: _self,
-        onPeer: (p) => _notify('${p.name} connected (${p.address})'),
+        onPeer: (p) {
+          _ip.text = p.address;
+          _notify('${p.name} connected (${p.address})');
+        },
         onOffer: (offer) async =>
             mounted ? await _transfers.ask(context, offer) : false,
         onProgress: _transfers.received,
@@ -71,6 +75,11 @@ class _ShellState extends State<Shell> {
   }
 
   void _selectDevice(String ip) {
+    _ip.text = ip;
+    setState(() => _tab = 0);
+  }
+
+  void _onQrConnected(String ip) {
     _ip.text = ip;
     setState(() => _tab = 0);
   }
@@ -199,6 +208,12 @@ class _ShellState extends State<Shell> {
   Widget _devices() => ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          QrActions(self: _self, onConnected: _onQrConnected),
+          const SizedBox(height: 12),
+          const Text(
+            'No Wi-Fi? Turn on the hotspot on one device, connect the other to it, then scan the QR.',
+          ),
+          const SizedBox(height: 20),
           NearbyDevices(_discovery, onSelect: _selectDevice),
           const SizedBox(height: 20),
           Text('Your IP: $_addresses'),
@@ -281,7 +296,7 @@ class _ShellState extends State<Shell> {
               onDestinationSelected: (i) => setState(() => _tab = i),
               destinations: [
                 for (final (label, icon) in _tabs)
-                  NavigationDestination(icon: Icon(icon), label: label),
+                  NavigationDestination(icon: Icon(icon), label: Text(label)),
               ],
             ),
     );
