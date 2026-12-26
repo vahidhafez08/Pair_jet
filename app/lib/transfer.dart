@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:transfer_core/transfer_core.dart';
 
+import 'files.dart';
+
 String _mb(num bytes) => '${(bytes / 1048576).toStringAsFixed(1)} MB';
 
 class Item {
@@ -14,6 +16,7 @@ class Item {
   final String name;
   double progress = 0, speed = 0;
   String status = 'Waiting';
+  String? open;
   void Function()? cancel;
   final clock = Stopwatch()..start();
   int last = 0;
@@ -116,15 +119,14 @@ class Transfers extends ChangeNotifier {
     item.cancel = null;
     try {
       if (Platform.isAndroid) {
-        await const MethodChannel('pairjet/files').invokeMethod<void>(
+        item.open = await filesChannel.invokeMethod<String>(
             'save', {'source': tempPath, 'path': offer.path});
         await File(tempPath).parent.delete(recursive: true);
         item.progress = 1;
         _end(item, 'Saved to Download/PairJet/${offer.path}');
         return;
       }
-      final root =
-          '${Platform.environment['USERPROFILE']}\\Downloads\\PairJet';
+      final root = await saveRoot();
       final parts = offer.path.split('/');
       final name = parts.removeLast();
       final folder = [root, ...parts].join(Platform.pathSeparator);
@@ -137,6 +139,7 @@ class Transfers extends ChangeNotifier {
       await File(tempPath).copy(target);
       await File(tempPath).parent.delete(recursive: true);
       item.progress = 1;
+      item.open = target;
       _end(item, 'Saved to $target');
     } catch (_) {
       _end(item, 'Could not save. Temporary file: $tempPath');
@@ -147,15 +150,11 @@ class Transfers extends ChangeNotifier {
   Future<void> send(String host, PeerInfo self) async {
     if (_picking) return;
     _picking = true;
-    FilePickerResult? result;
-    try {
-      result = await FilePicker.pickFiles();
-    } finally {
+    final files = await FilePicker.pickFiles().whenComplete(() {
       _picking = false;
-    }
-    if (result == null) return;
+    });
     await _sendAll(host, self, {
-      for (final f in result.files)
+      for (final f in files)
         if (f.path != null) f.path!: f.name,
     });
   }
@@ -204,6 +203,7 @@ class Transfers extends ChangeNotifier {
                 _progress(current, 'Sending', sent, size));
         if (!ok) return _end(current, 'Declined, busy or cancelled');
         current.progress = 1;
+        if (Platform.isWindows) current.open = file.key;
         _end(current, 'Sent');
       }
     } catch (_) {
@@ -238,6 +238,13 @@ class TransfersView extends StatelessWidget {
             const ListTile(title: Text('No transfers yet')),
           for (final item in transfers.items)
             ListTile(
+              onTap: item.open == null
+                  ? null
+                  : () => openPath(item.open!).catchError((_) {
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Cannot open file')));
+                      }),
               title: Text(item.name),
               subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
