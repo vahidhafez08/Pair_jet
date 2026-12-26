@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:transfer_core/transfer_core.dart';
 
 import 'discovery.dart';
+import 'files.dart';
 import 'qr.dart';
 import 'theme.dart';
 import 'transfer.dart';
@@ -37,6 +38,7 @@ class _ShellState extends State<Shell> {
   final _transfers = Transfers();
   final _discovery = Discovery();
   final _ip = TextEditingController();
+  final _pages = PageController();
   final _self = PeerInfo(
     Platform.isAndroid ? 'Android phone' : Platform.localHostname,
     Platform.operatingSystem,
@@ -109,6 +111,7 @@ class _ShellState extends State<Shell> {
     _discovery.dispose();
     _server.stop();
     _ip.dispose();
+    _pages.dispose();
     _transfers.dispose();
     super.dispose();
   }
@@ -255,51 +258,56 @@ class _ShellState extends State<Shell> {
         ),
       );
 
+  Widget _page(int i) => switch (i) {
+        0 => _home(),
+        1 => TransfersView(_transfers,
+            onSendFolder: () =>
+                _transfers.sendFolder(_ip.text.trim(), _self)),
+        2 => _devices(),
+        3 => _empty(Icons.schedule_rounded, 'No history yet',
+            'Your transfers will appear here.'),
+        _ => const SettingsView(),
+      };
+
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 720;
-    final page = switch (_tab) {
-      0 => _home(),
-      1 => TransfersView(_transfers,
-          onSendFolder: () => _transfers.sendFolder(_ip.text.trim(), _self)),
-      2 => _devices(),
-      3 => _empty(Icons.schedule_rounded, 'No history yet',
-          'Your transfers will appear here.'),
-      _ => _empty(Icons.settings_rounded, 'Settings',
-          'Theme follows your system setting.'),
-    };
-
+    final mobile = Platform.isAndroid;
+    if (mobile) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_pages.hasClients && _pages.page?.round() != _tab) {
+          _pages.jumpToPage(_tab);
+        }
+      });
+    }
+    final bar = NavigationBar(
+      selectedIndex: _tab,
+      onDestinationSelected: (i) => setState(() => _tab = i),
+      destinations: [
+        for (final (label, icon) in _tabs)
+          NavigationDestination(icon: Icon(icon), label: label),
+      ],
+    );
     return Scaffold(
       body: SafeArea(
-        child: Row(
-          children: [
-            if (wide)
-              NavigationRail(
-                extended: true,
-                selectedIndex: _tab,
-                onDestinationSelected: (i) => setState(() => _tab = i),
-                destinations: [
-                  for (final (label, icon) in _tabs)
-                    NavigationRailDestination(
-                      icon: Icon(icon),
-                      label: Text(label),
-                    ),
-                ],
-              ),
-            Expanded(child: page),
-          ],
-        ),
+        child: mobile
+            ? PageView.builder(
+                controller: _pages,
+                reverse: true, // right-to-left page order
+                itemCount: _tabs.length,
+                onPageChanged: (i) => setState(() => _tab = i),
+                itemBuilder: (_, i) => _page(i),
+              )
+            : _page(_tab),
       ),
-      bottomNavigationBar: wide
-          ? null
-          : NavigationBar(
-              selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
-              destinations: [
-                for (final (label, icon) in _tabs)
-                  NavigationDestination(icon: Icon(icon), label: label),
-              ],
-            ),
+      bottomNavigationBar: mobile
+          ? Directionality(textDirection: TextDirection.rtl, child: bar)
+          : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Flexible(
+                child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 600),
+                    child: bar),
+              ),
+            ]),
     );
   }
 }
