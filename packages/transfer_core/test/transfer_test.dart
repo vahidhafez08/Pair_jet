@@ -102,4 +102,13 @@ void main() {
     expect(safeName('CON'), 'file_CON');
     expect(safeName(''), 'file_');
   });
+  
+  test('safePath removes traversal segments and absolute roots', () {
+    expect(safePath('../folder/../../secret.txt'), 'folder/secret.txt');
+    expect(safePath('/absolute/path/file.txt'), 'absolute/path/file.txt');
+    expect(
+      safePath(r'C:\absolute\path\file.txt'),
+      'C_/absolute/path/file.txt',
+    );
+  });
 }

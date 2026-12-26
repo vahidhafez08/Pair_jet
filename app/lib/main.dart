@@ -260,7 +260,8 @@ class _ShellState extends State<Shell> {
     final wide = MediaQuery.sizeOf(context).width >= 720;
     final page = switch (_tab) {
       0 => _home(),
-      1 => TransfersView(_transfers),
+      1 => TransfersView(_transfers,
+          onSendFolder: () => _transfers.sendFolder(_ip.text.trim(), _self)),
       2 => _devices(),
       3 => _empty(Icons.schedule_rounded, 'No history yet',
           'Your transfers will appear here.'),

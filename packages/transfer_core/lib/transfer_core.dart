@@ -19,6 +19,28 @@ class Offer {
   final PeerInfo peer;
   final String file;
   final int size;
+  String path = '', batch = '';
+  int count = 1, total = 0;
+  void Function()? cancel;
+}
+
+class Cancel {
+  bool cancelled = false;
+  void Function()? _close;
+  void cancel() {
+    cancelled = true;
+    _close?.call();
+  }
+}
+
+String safePath(String raw) {
+  final parts = raw
+      .split(RegExp(r'[/\\]'))
+      .where((s) => s.isNotEmpty && s != '.' && s != '..')
+      .map(safeName)
+      .toList();
+  if (parts.length > 10) return safeName(raw);
+  return parts.join('/');
 }
 
 class _Digest implements Sink<Digest> {
@@ -105,7 +127,7 @@ String safeName(String raw) {
 
 class HelloServer {
   ServerSocket? _server;
-  bool _receiving = false;
+  int _active = 0;
   int get port => _server?.port ?? 0;
 
   Future<void> start({
@@ -129,9 +151,14 @@ class HelloServer {
           onPeer(peer);
         } else if (data
             case {'type': 'offer', 'file': String file, 'size': int size}
-            when size >= 0 && onOffer != null && !_receiving) {
-          _receiving = true;
-          final offer = Offer(peer, safeName(file), size);
+            when size >= 0 && onOffer != null && _active < 3) {
+          _active++;
+          final offer = Offer(peer, safeName(file), size)
+            ..path = safePath(file)
+            ..batch = '${data['batch'] ?? ''}'
+            ..count = data['count'] is int ? data['count'] as int : 1
+            ..total = data['total'] is int ? data['total'] as int : size
+            ..cancel = socket.destroy;
           try {
             final accepted = await onOffer(offer);
             if (!accepted) {
@@ -150,7 +177,7 @@ class HelloServer {
               }
             }
           } finally {
-            _receiving = false;
+            _active--;
           }
         } else {
           await _send(socket, {'type': 'reject'});
@@ -215,15 +242,27 @@ class HelloServer {
 /// Returns false if the receiver declined or is busy.
 Future<bool> sendFile(String host, PeerInfo self, String path, String name,
     {void Function(int sent, int size)? onProgress,
+    String batch = '',
+    int count = 1,
+    int? total,
+    Cancel? cancel,
     int port = defaultPort}) async {
   final file = File(path);
   final size = await file.length();
   final socket = await Socket.connect(host, port,
       timeout: const Duration(seconds: 8));
   try {
+    cancel?._close = socket.destroy;
+    if (cancel?.cancelled ?? false) return false;
     final reader = _Reader(socket);
-    await _send(
-        socket, {..._hello(self, 'offer'), 'file': name, 'size': size});
+    await _send(socket, {
+      ..._hello(self, 'offer'),
+      'file': name,
+      'size': size,
+      'batch': batch,
+      'count': count,
+      'total': total ?? size,
+    });
     if ((await reader.message())['type'] != 'accept') return false;
     final digest = _Digest();
     final hash = sha256.startChunkedConversion(digest);
